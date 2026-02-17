@@ -64,3 +64,60 @@ export function pruneOldFiles(maxAgeDays = 30): void {
 }
 
 export { getPerceptionDir };
+
+export interface Suggestion {
+  timestamp: string;
+  type: string;
+  description: string;
+  patternKey: string;
+  status: "pending" | "approved" | "dismissed";
+}
+
+function getSuggestionsPath(): string {
+  return path.join(getPerceptionDir(), "suggestions.jsonl");
+}
+
+export function logSuggestion(suggestion: Omit<Suggestion, "timestamp">): void {
+  ensureDir(getPerceptionDir());
+  const line = JSON.stringify({
+    timestamp: new Date().toISOString(),
+    ...suggestion,
+  });
+  fs.appendFileSync(getSuggestionsPath(), line + "\n", "utf8");
+}
+
+export function readSuggestions(): Suggestion[] {
+  const file = getSuggestionsPath();
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+export function shouldSuggest(patternKey: string): boolean {
+  const suggestions = readSuggestions();
+  const cutoff = Date.now() - 7 * 86_400_000; // 7 days
+
+  const recent = suggestions.filter(
+    (s) =>
+      s.patternKey === patternKey &&
+      new Date(s.timestamp).getTime() > cutoff
+  );
+
+  // Don't re-suggest if dismissed in last 7 days
+  if (recent.some((s) => s.status === "dismissed")) return false;
+
+  // Don't re-suggest if already pending
+  if (recent.some((s) => s.status === "pending")) return false;
+
+  return true;
+}
+
+export function updateSuggestionStatus(
+  patternKey: string,
+  status: "approved" | "dismissed"
+): void {
+  logSuggestion({ type: "update", description: "", patternKey, status });
+}
