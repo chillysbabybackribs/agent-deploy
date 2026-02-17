@@ -5,6 +5,7 @@ import { RuntimeBridge, type BridgeEvent } from "./runtime-bridge";
 import type { BrowserContextFactory, TabContext } from "./browser-automation";
 import { ChatService } from "./chat-service";
 import { appendObservation, pruneOldFiles } from "./perception";
+import { extractPageText } from "./content-extractor";
 
 // Enable Chrome DevTools Protocol for Playwright connection
 app.commandLine.appendSwitch("remote-debugging-port", "9222");
@@ -146,6 +147,20 @@ function setupTabNavigationEvents(tab: Tab) {
       domain: new URL(url).hostname.replace("www.", ""),
       tabId: tab.id,
     });
+
+    // Tier 2: extract visible text after page loads
+    setTimeout(async () => {
+      const text = await extractPageText(tab.browserView);
+      if (text) {
+        appendObservation("browser", {
+          event: "content",
+          url,
+          textSnippet: text.slice(0, 500),
+          textLength: text.length,
+          tabId: tab.id,
+        });
+      }
+    }, 2000);
   });
 
   tab.browserView.webContents.on("did-navigate-in-page", (_event, url) => {
