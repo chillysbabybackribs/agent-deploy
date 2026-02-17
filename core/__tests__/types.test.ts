@@ -17,7 +17,7 @@ describe("core types", () => {
     const agent: Agent = {
       id: "agent-1",
       userId: "user-1",
-      trigger: { type: "email_new", config: { folder: "INBOX" } },
+      trigger: { type: "gmail_new", config: { folder: "INBOX" } },
       conditions: [{ type: "keyword_match", config: { keyword: "urgent" } }],
       actions: [{ type: "telegram_notify", config: { chatId: "123" } }],
       capabilities: ["gmail_read", "telegram_send"],
@@ -29,7 +29,7 @@ describe("core types", () => {
 
   it("should allow constructing a TriggerModule with requiredCapabilities", () => {
     const mod: TriggerModule = {
-      type: "email_new",
+      type: "gmail_new",
       requiredCapabilities: ["gmail_read"],
       run: async () => ({ events: [] }),
     };

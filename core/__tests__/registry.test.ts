@@ -12,7 +12,7 @@ import type { TriggerModule, ActionModule, ConditionModule } from "../types";
 afterEach(() => clearRegistry());
 
 const mockTrigger: TriggerModule = {
-  type: "email_new",
+  type: "gmail_new",
   requiredCapabilities: ["gmail_read"],
   run: async () => ({ events: [] }),
 };
@@ -31,7 +31,7 @@ const mockCondition: ConditionModule = {
 describe("registry", () => {
   it("should register and resolve a trigger", () => {
     registerTrigger(mockTrigger);
-    expect(resolveTrigger("email_new")).toBe(mockTrigger);
+    expect(resolveTrigger("gmail_new")).toBe(mockTrigger);
   });
 
   it("should register and resolve an action", () => {

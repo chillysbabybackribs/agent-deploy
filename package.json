@@ -8,29 +8,43 @@
     "start": "next start",
     "lint": "eslint",
     "worker": "tsx --watch worker/index.ts",
-    "worker:prod": "tsx worker/index.ts"
+    "worker:prod": "tsx worker/index.ts",
+    "simulate-local": "tsx local-runtime/simulator.ts",
+    "runtime:seed": "tsx scripts/seed-local-run.ts",
+    "runtime:sim": "tsx scripts/runtime-sim.ts",
+    "runtime:validate": "tsx scripts/runtime-validate.ts",
+    "agent:create-from-template": "tsx scripts/create-agent-from-template.ts",
+    "agent:run-once": "tsx scripts/run-agent-once.ts",
+    "gmail:e2e": "tsx scripts/gmail-e2e-validate.ts",
+    "gmail:bootstrap": "tsx scripts/gmail-credential-bootstrap.ts"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "^7.4.0",
     "@prisma/client": "^7.4.0",
     "next": "16.1.6",
     "next-auth": "^4.24.13",
+    "pg": "^8.18.0",
     "prisma": "^7.4.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "tsx": "^4.21.0"
+    "tsx": "^4.21.0",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/jest": "^30.0.0",
     "@types/node": "^20.19.33",
+    "@types/pg": "^8.16.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",
+    "dotenv": "^17.3.1",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "jest": "^30.2.0",
     "tailwindcss": "^4",
     "ts-jest": "^29.4.6",
+    "ts-node": "^10.9.2",
     "typescript": "^5"
   }
 }

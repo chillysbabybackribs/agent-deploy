@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id          String       @id @default(cuid())
+  email       String       @unique
+  name        String?
+  agents      Agent[]
+  credentials Credential[]
+  runtimes    Runtime[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Agent {
+  id               String            @id @default(cuid())
+  userId           String
+  user             User              @relation(fields: [userId], references: [id])
+  name             String
+  config           Json
+  runtimeType      RuntimeType       @default(cloud)
+  enabled          Boolean           @default(true)
+  lastRunAt        DateTime?
+  logs             AgentLog[]
+  runs             Run[]
+  actionExecutions ActionExecution[]
+  state            AgentState[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model AgentState {
+  id        String   @id @default(cuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id])
+  key       String
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([agentId, key])
+}
+
+model Runtime {
+  runtimeId       String   @id
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  machineId       String
+  version         String
+  capabilities    String[]
+  lastHeartbeatAt DateTime
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Credential {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AgentLog {
+  id        String   @id @default(cuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id])
+  eventType String
+  message   String
+  meta      Json?
+  createdAt DateTime @default(now())
+}
+
+// --- Run lifecycle ---
+
+enum RunStatus {
+  pending
+  running
+  completed
+  failed
+  cancelled
+}
+
+model Run {
+  id               String             @id @default(cuid())
+  agentId          String
+  agent            Agent              @relation(fields: [agentId], references: [id])
+  status           RunStatus          @default(pending)
+  runtimeId        String?
+  runtimeLeaseExpiresAt DateTime?
+  leasedBy         String?
+  leaseExpiresAt   DateTime?
+  startedAt        DateTime?
+  endedAt          DateTime?
+  eventsProcessed  Int                @default(0)
+  actionsExecuted  Int                @default(0)
+  error            String?
+  steps            RunStep[]
+  triggerEvents    TriggerEventLog[]
+  actionExecutions ActionExecution[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([status, leaseExpiresAt])
+  @@index([status, runtimeLeaseExpiresAt])
+  @@index([agentId, status])
+}
+
+enum StepStatus {
+  pending
+  running
+  succeeded
+  failed
+  skipped
+}
+
+model RunStep {
+  id         String     @id @default(cuid())
+  runId      String
+  run        Run        @relation(fields: [runId], references: [id])
+  idx        Int
+  kind       String     // "trigger" | "condition" | "action"
+  moduleType String
+  status     StepStatus @default(pending)
+  attempt    Int        @default(1)
+  startedAt  DateTime?
+  endedAt    DateTime?
+  error      String?
+  meta       Json?
+  createdAt  DateTime   @default(now())
+
+  @@index([runId, idx])
+}
+
+// --- Trigger event dedupe ---
+
+model TriggerEventLog {
+  id         String   @id @default(cuid())
+  runId      String
+  run        Run      @relation(fields: [runId], references: [id])
+  agentId    String
+  provider   String
+  externalId String
+  hash       String?
+  createdAt  DateTime @default(now())
+
+  @@unique([agentId, provider, externalId])
+  @@index([runId])
+}
+
+// --- Action idempotency ---
+
+enum ActionExecutionStatus {
+  succeeded
+  failed
+}
+
+enum RuntimeType {
+  cloud
+  local
+  container
+}
+
+model ActionExecution {
+  id             String                @id @default(cuid())
+  runId          String
+  run            Run                   @relation(fields: [runId], references: [id])
+  agentId        String
+  agent          Agent                 @relation(fields: [agentId], references: [id])
+  stepIdx        Int
+  moduleType     String
+  idempotencyKey String                @unique
+  status         ActionExecutionStatus
+  error          String?
+  createdAt      DateTime              @default(now())
+
+  @@index([runId])
+  @@index([agentId])
+}
