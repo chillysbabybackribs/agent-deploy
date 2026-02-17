@@ -4,6 +4,7 @@ import * as fs from "fs";
 import { RuntimeBridge, type BridgeEvent } from "./runtime-bridge";
 import type { BrowserContextFactory, TabContext } from "./browser-automation";
 import { ChatService } from "./chat-service";
+import { appendObservation, pruneOldFiles } from "./perception";
 
 // Enable Chrome DevTools Protocol for Playwright connection
 app.commandLine.appendSwitch("remote-debugging-port", "9222");
@@ -138,6 +139,13 @@ function setupTabNavigationEvents(tab: Tab) {
       panelView?.webContents.send("url-changed", url);
     }
     broadcastTabList();
+    appendObservation("browser", {
+      event: "navigate",
+      url,
+      title: tab.title,
+      domain: new URL(url).hostname.replace("www.", ""),
+      tabId: tab.id,
+    });
   });
 
   tab.browserView.webContents.on("did-navigate-in-page", (_event, url) => {
@@ -156,6 +164,12 @@ function setupTabNavigationEvents(tab: Tab) {
       panelView?.webContents.send("title-changed", title);
     }
     broadcastTabList();
+    appendObservation("browser", {
+      event: "title",
+      url: tab.url,
+      title,
+      tabId: tab.id,
+    });
   });
 }
 
@@ -480,6 +494,7 @@ ipcMain.handle("chat:send", (_event, text: string) => {
 
 app.whenReady().then(() => {
   createWindow();
+  pruneOldFiles();
 
   // Auto-reconnect if we have saved config
   const saved = loadBridgeConfig();
