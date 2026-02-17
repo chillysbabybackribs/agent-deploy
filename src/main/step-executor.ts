@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { ExecutionStep } from "./runtime-api-client";
 import type { BrowserStepContext } from "./browser-automation";
+import { appendObservation } from "./perception";
 
 export interface StepResult {
   success: boolean;
@@ -164,15 +165,19 @@ export async function executeStep(
   step: ExecutionStep,
   browserCtx?: BrowserStepContext
 ): Promise<StepResult> {
+  const start = Date.now();
+  let result: StepResult;
+
   switch (step.moduleType) {
     case "fs_write":
-      return executeFsWrite(step.input);
-
+      result = await executeFsWrite(step.input);
+      break;
     case "webhook_post":
-      return executeWebhookPost(step.input);
-
+      result = await executeWebhookPost(step.input);
+      break;
     case "noop":
-      return { success: true, output: { simulated: true } };
+      result = { success: true, output: { simulated: true } };
+      break;
 
     case "browser_navigate":
     case "browser_click":
@@ -182,19 +187,32 @@ export async function executeStep(
     case "browser_wait_for_selector":
     case "browser_evaluate":
       if (!browserCtx) {
-        return {
+        result = {
           success: false,
           output: {},
           error: `${step.moduleType} requires browser context but none was provided`,
         };
+      } else {
+        result = await executeBrowserStep(step, browserCtx);
       }
-      return executeBrowserStep(step, browserCtx);
+      break;
 
     default:
-      return {
+      result = {
         success: false,
         output: {},
         error: `Unknown module type: ${step.moduleType}`,
       };
   }
+
+  appendObservation("actions", {
+    moduleType: step.moduleType,
+    kind: step.kind,
+    stepIdx: step.stepIdx,
+    success: result.success,
+    error: result.error,
+    durationMs: Date.now() - start,
+  });
+
+  return result;
 }
