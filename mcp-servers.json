@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "terminal": {
+      "command": "node",
+      "args": ["./servers/terminal-mcp-server/dist/index.js"],
+      "env": { "SHELL": "/bin/bash" },
+      "autostart": true,
+      "restart_on_crash": true,
+      "prompt_fragment": "./servers/terminal-mcp-server/PROMPT.md"
+    }
+  }
+}
