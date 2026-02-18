@@ -1,7 +1,4 @@
-import * as os from "os";
-import { readObservations, getPerceptionDir } from "./perception";
-import * as fs from "fs";
-import * as path from "path";
+import { readObservations } from "./perception";
 
 export interface PerceptionContext {
   currentPage: { url: string; title: string } | null;
@@ -16,13 +13,6 @@ interface ActivePage {
   url: string;
   title: string;
 }
-
-const TOKEN_BUDGET = {
-  browser: 500,
-  content: 400,
-  patterns: 200,
-  os: 50,
-};
 
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);

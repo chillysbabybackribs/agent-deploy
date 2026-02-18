@@ -4,10 +4,14 @@
  * Connects Playwright to the Electron process via Chrome DevTools Protocol.
  * Provides 7 browser step types for agent jobs:
  *   browser_navigate, browser_click, browser_type, browser_screenshot,
- *   browser_scrape, browser_wait_for_selector, browser_evaluate
+ *   browser_scrape, browser_wait_for_selector, browser_evaluate,
+ *   browser_back, browser_forward
  */
 
 import { chromium, type Browser, type Page } from "playwright-core";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import type { StepResult } from "./step-executor";
 
 // ---- Types ----
@@ -21,11 +25,19 @@ export interface TabContext {
 export interface BrowserContextFactory {
   getOrCreateAgentTab(jobId: string): TabContext;
   getCdpEndpoint(): string;
+  getActiveTab?: () => TabContext | null;
+  getTabById?: (tabId: string) => TabContext | null;
+  createTab?: (url?: string, activate?: boolean) => TabContext;
+  activateTab?: (tabId: string) => boolean;
+  closeTab?: (tabId: string) => boolean;
+  listTabs?: () => TabContext[];
+  getSessionCookieSummary?: (opts?: { topDomains?: number }) => Promise<Record<string, unknown>>;
 }
 
 export interface BrowserStepContext {
   automation: BrowserAutomation;
   getOrCreateAgentTab: (jobId: string) => TabContext;
+  getTabById?: (tabId: string) => TabContext | null;
   jobId: string;
 }
 
@@ -83,11 +95,35 @@ export class BrowserAutomation {
 
   // ---- Step implementations ----
 
+  private normalizeNavigationUrl(rawUrl: string): string {
+    const raw = String(rawUrl ?? "").trim();
+    if (!raw) return raw;
+    if (raw.startsWith("/") && !raw.startsWith("//")) {
+      return `file://${raw}`;
+    }
+    if (!raw.startsWith("file://")) return raw;
+    try {
+      const u = new URL(raw);
+      let filePath = decodeURIComponent(u.pathname);
+      if (process.platform === "win32" && filePath.startsWith("/")) {
+        filePath = filePath.slice(1);
+      }
+      if (fs.existsSync(filePath)) return raw;
+      if (process.platform !== "win32" && filePath.startsWith("/home/user/")) {
+        const candidate = path.join(os.homedir(), filePath.slice("/home/user/".length));
+        if (fs.existsSync(candidate)) return `file://${candidate}`;
+      }
+    } catch {
+      // ignore
+    }
+    return raw;
+  }
+
   async browserNavigate(
     page: Page,
     input: Record<string, unknown>
   ): Promise<StepResult> {
-    const url = String(input.url ?? "");
+    const url = this.normalizeNavigationUrl(String(input.url ?? ""));
     if (!url) {
       return { success: false, output: {}, error: "browser_navigate: url is required" };
     }
@@ -243,7 +279,7 @@ export class BrowserAutomation {
     page: Page,
     input: Record<string, unknown>
   ): Promise<StepResult> {
-    const expression = String(input.expression ?? "");
+    const expression = String((input.expression ?? input.script) ?? "");
     if (!expression) {
       return {
         success: false,
@@ -263,6 +299,71 @@ export class BrowserAutomation {
         success: false,
         output: {},
         error: `browser_evaluate: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  async browserPress(
+    page: Page,
+    input: Record<string, unknown>
+  ): Promise<StepResult> {
+    const key = String(input.key ?? "");
+    if (!key) {
+      return {
+        success: false,
+        output: {},
+        error: "browser_press: key is required",
+      };
+    }
+
+    try {
+      await page.keyboard.press(key);
+      return { success: true, output: { key } };
+    } catch (err) {
+      return {
+        success: false,
+        output: {},
+        error: `browser_press: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  async browserBack(page: Page): Promise<StepResult> {
+    try {
+      const response = await page.goBack({ waitUntil: "domcontentloaded", timeout: 20_000 });
+      return {
+        success: true,
+        output: {
+          navigated: response !== null,
+          url: page.url(),
+          status: response?.status() ?? null,
+        },
+      };
+    } catch (err) {
+      return {
+        success: false,
+        output: {},
+        error: `browser_back: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  async browserForward(page: Page): Promise<StepResult> {
+    try {
+      const response = await page.goForward({ waitUntil: "domcontentloaded", timeout: 20_000 });
+      return {
+        success: true,
+        output: {
+          navigated: response !== null,
+          url: page.url(),
+          status: response?.status() ?? null,
+        },
+      };
+    } catch (err) {
+      return {
+        success: false,
+        output: {},
+        error: `browser_forward: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }

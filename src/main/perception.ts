@@ -37,11 +37,16 @@ export function readObservations(
     `${date ?? getDateStr()}.jsonl`
   );
   if (!fs.existsSync(file)) return [];
-  return fs
-    .readFileSync(file, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
+  const rows: Record<string, unknown>[] = [];
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line) continue;
+    try {
+      rows.push(JSON.parse(line) as Record<string, unknown>);
+    } catch {
+      // Skip malformed rows so one bad write does not break context reads.
+    }
+  }
+  return rows;
 }
 
 export function pruneOldFiles(maxAgeDays = 30): void {
@@ -120,4 +125,56 @@ export function updateSuggestionStatus(
   status: "approved" | "dismissed"
 ): void {
   logSuggestion({ type: "update", description: "", patternKey, status });
+}
+
+export interface PerceptionIndex {
+  topDomains: [string, number][];
+  recentActions: string[];
+  repeatPatterns: Array<{ pattern: string; count: number }>;
+  lastUpdated: string;
+}
+
+export function rebuildIndex(): PerceptionIndex {
+  const baseDir = getPerceptionDir();
+  const indexPath = path.join(baseDir, "index.json");
+
+  // Aggregate browser domains across recent files (last 7 days)
+  const domainCounts = new Map<string, number>();
+  const actionTypes = new Set<string>();
+
+  for (let d = 0; d < 7; d++) {
+    const date = new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
+
+    const browserObs = readObservations("browser", date);
+    for (const o of browserObs as any[]) {
+      if (o.event === "navigate" && o.domain) {
+        domainCounts.set(o.domain, (domainCounts.get(o.domain) ?? 0) + 1);
+      }
+    }
+
+    const actionObs = readObservations("actions", date);
+    for (const o of actionObs as any[]) {
+      if (o.moduleType) actionTypes.add(o.moduleType);
+    }
+  }
+
+  const topDomains = Array.from(domainCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10) as [string, number][];
+
+  const repeatPatterns = Array.from(domainCounts.entries())
+    .filter(([_, count]) => count >= 3)
+    .map(([domain, count]) => ({ pattern: `visits ${domain}`, count }));
+
+  const index: PerceptionIndex = {
+    topDomains,
+    recentActions: Array.from(actionTypes),
+    repeatPatterns,
+    lastUpdated: new Date().toISOString(),
+  };
+
+  ensureDir(baseDir);
+  fs.writeFileSync(indexPath, JSON.stringify(index, null, 2), "utf8");
+
+  return index;
 }

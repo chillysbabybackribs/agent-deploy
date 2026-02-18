@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agents Workspace</title>
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --surface-0: #121212;
+      --surface-1: #111111;
+      --surface-2: #191919;
+      --border-subtle: #1e1e1e;
+      --border-default: #2a2a2a;
+      --text-primary: #e8e8e8;
+      --text-secondary: #888888;
+      --text-tertiary: #555555;
+      --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background: var(--surface-0);
+    }
+
+    .wrap {
+      padding: 24px 26px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .hero {
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      background: var(--surface-1);
+      padding: 18px 18px 16px;
+    }
+
+    .kicker {
+      color: var(--text-tertiary);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .title {
+      margin: 8px 0 6px;
+      font-size: 26px;
+      font-weight: 640;
+      letter-spacing: 0.01em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.45;
+      max-width: 760px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .card {
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      background: var(--surface-1);
+      padding: 14px;
+    }
+
+    .card h3 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      color: var(--text-tertiary);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    .value {
+      font-size: 24px;
+      font-weight: 680;
+      color: var(--text-primary);
+    }
+
+    .meta {
+      margin-top: 5px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .good,
+    .warn,
+    .bad {
+      color: var(--text-primary);
+    }
+
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <div class="kicker">Agent Workspace</div>
+      <h1 class="title">Background Agent Dashboard</h1>
+      <p class="subtitle">
+        This space replaces the browser while the Agents tab is active. Use it to launch long-running agents,
+        inspect run health, and track queue throughput without blocking chat or the desktop UI.
+      </p>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <h3>Runtime</h3>
+        <div class="value" id="runtime-status">Idle</div>
+        <div class="meta" id="runtime-id">No runtime connected</div>
+      </article>
+      <article class="card">
+        <h3>Queued / Running</h3>
+        <div class="value" id="jobs-active">0 / 0</div>
+        <div class="meta">Current execution pressure</div>
+      </article>
+      <article class="card">
+        <h3>Completed / Failed</h3>
+        <div class="value" id="jobs-result">0 / 0</div>
+        <div class="meta">Historical outcomes</div>
+      </article>
+    </section>
+  </main>
+
+  <script src="./workspace-agents.js"></script>
+</body>
+</html>

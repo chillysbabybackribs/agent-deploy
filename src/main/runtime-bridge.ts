@@ -13,9 +13,8 @@ import {
   RuntimeApiClient,
   StepStatus,
   type RuntimeJob,
-  type RuntimeApiClientOptions,
 } from "./runtime-api-client";
-import { executeStep, BROWSER_STEP_TYPES } from "./step-executor";
+import { executeStep, BROWSER_STEP_TYPES, SCRIPT_STEP_TYPES } from "./step-executor";
 import { BrowserAutomation, type BrowserContextFactory, type BrowserStepContext } from "./browser-automation";
 
 // ---- Types ----
@@ -51,11 +50,6 @@ export type BridgeEventCallback = (event: BridgeEvent) => void;
 const PROTOCOL_VERSION = "v1";
 const DEFAULT_HEARTBEAT_MS = 15_000;
 const DEFAULT_POLL_MS = 3_000;
-const LOOP_ERROR_SLEEP_MS = 2_000;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 // ---- Bridge ----
 
@@ -80,12 +74,7 @@ export class RuntimeBridge {
     onEvent: BridgeEventCallback,
     browserFactory?: BrowserContextFactory
   ) {
-    const defaultCapabilities = [
-      "fs_write",
-      "webhook_post",
-      ...BROWSER_STEP_TYPES,
-      "runtimeType:local",
-    ];
+    const defaultCapabilities = [...SCRIPT_STEP_TYPES, ...BROWSER_STEP_TYPES, "runtimeType:local"];
     this.config = {
       serverUrl: config.serverUrl.replace(/\/$/, ""),
       authToken: config.authToken,
@@ -331,7 +320,7 @@ export class RuntimeBridge {
 
   private setStatus(status: BridgeStatus): void {
     this.status = status;
-    this.emit("status", { status });
+    this.emit("status", { status, runtimeId: this.config.runtimeId });
   }
 
   private emit(type: BridgeEvent["type"], data: Record<string, unknown>): void {

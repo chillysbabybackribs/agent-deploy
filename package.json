@@ -4,21 +4,25 @@
   "description": "Local AI agent runtime with browser automation",
   "main": "dist/main/index.js",
   "scripts": {
-    "dev": "npm run build:main && electron . --use-gl=desktop",
+    "dev": "bash ./scripts/dev-with-env.sh",
+    "dev:mcp": "bash ./scripts/dev-with-env.sh",
     "build:main": "tsc -p tsconfig.main.json && cp -r src/renderer dist/",
     "build:renderer": "tsc -p tsconfig.renderer.json",
     "build": "npm run build:main && npm run build:renderer",
+    "quality:check": "npx tsc -p tsconfig.main.json --noEmit --noUnusedLocals --noUnusedParameters",
+    "test:regression": "npm run build:main && node --test test/regression-chat-routing.test.mjs test/regression-chat-telemetry.test.mjs test/regression-workflow-templates.test.mjs test/regression-prompt-sequencing.test.mjs test/regression-workflow-chain-payload.test.mjs test/regression-chat-optimization.test.mjs",
+    "quality:all": "npm run quality:check && npm run test:regression",
     "start": "electron . --use-gl=desktop",
     "clean": "rm -rf dist"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
-    "electron": "39.5.1",
-    "playwright-core": "^1.49.0"
+    "@playwright/mcp": "^0.0.68",
+    "electron": "39.5.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "typescript": "^5.7.0",
-    "electron": "39.5.1"
+    "electron": "39.5.1",
+    "typescript": "^5.7.0"
   }
 }

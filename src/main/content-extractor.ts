@@ -1,4 +1,4 @@
-import type { BrowserWindow, BrowserView } from "electron";
+import type { BrowserView } from "electron";
 
 export interface ExtractedContent {
   url: string;
