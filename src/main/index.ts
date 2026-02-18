@@ -1,12 +1,14 @@
 import path from "path";
 import fs from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { app, BrowserView, BrowserWindow, ipcMain } from "electron";
 import Anthropic from "@anthropic-ai/sdk";
-import type { ChatMessage, Tab } from "./types";
+import type { ChatMessage, Tab } from "./types.js";
 
 const NAVBAR_HEIGHT = 84;
 const FOOTER_HEIGHT = 52;
-const WINDOW_BG = "#0a0a0a";
+const WINDOW_BG = "#4a5563";
+const WINDOW_BORDER = 6;
 const DEFAULT_URL = "https://www.google.com";
 const STATE_FILE_NAME = "chat-state.json";
 const MAX_PERSISTED_MESSAGES = 300;
@@ -62,6 +64,7 @@ const modelPricePerMTok: Record<string, { input: number; output: number; cacheWr
 };
 let persistTimer: NodeJS.Timeout | null = null;
 const rendererWatchCleanup: Array<() => void> = [];
+const rendererDirWatchers: FSWatcher[] = [];
 
 interface PersistedState {
   apiKey?: string;
@@ -207,11 +210,26 @@ function setupRendererHotReload(): void {
     });
     rendererWatchCleanup.push(() => fs.unwatchFile(file));
   }
+
+  // Also watch directory events for editors that do atomic rename writes.
+  try {
+    const dirWatcher = fs.watch(rendererDir, (_eventType, filename) => {
+      const name = String(filename || "");
+      if (!name.endsWith(".html")) return;
+      scheduleReload();
+    });
+    rendererDirWatchers.push(dirWatcher);
+  } catch {
+    // ignore watcher failures in dev mode
+  }
 }
 
 function cleanupRendererHotReload(): void {
   for (const cleanup of rendererWatchCleanup.splice(0, rendererWatchCleanup.length)) {
     cleanup();
+  }
+  for (const watcher of rendererDirWatchers.splice(0, rendererDirWatchers.length)) {
+    watcher.close();
   }
 }
 
@@ -274,26 +292,30 @@ function broadcastTabs(): void {
 function layoutViews(): void {
   if (!mainWindow || !panelView || !navbarView || !footerView) return;
   const [width, height] = mainWindow.getSize();
-  const panelWidth = Math.floor(width * 0.3);
-  const browserX = panelWidth;
-  const browserWidth = Math.max(width - panelWidth, 0);
+  const innerX = WINDOW_BORDER;
+  const innerY = WINDOW_BORDER;
+  const innerWidth = Math.max(width - WINDOW_BORDER * 2, 0);
+  const innerHeight = Math.max(height - WINDOW_BORDER * 2, 0);
+  const panelWidth = Math.floor(innerWidth * 0.3);
+  const browserX = innerX + panelWidth;
+  const browserWidth = Math.max(innerWidth - panelWidth, 0);
 
-  panelView.setBounds({ x: 0, y: 0, width: panelWidth, height });
-  navbarView.setBounds({ x: browserX, y: 0, width: browserWidth, height: NAVBAR_HEIGHT });
+  panelView.setBounds({ x: innerX, y: innerY, width: panelWidth, height: innerHeight });
+  navbarView.setBounds({ x: browserX, y: innerY, width: browserWidth, height: NAVBAR_HEIGHT });
   footerView.setBounds({
     x: browserX,
-    y: Math.max(height - FOOTER_HEIGHT, 0),
+    y: Math.max(innerY + innerHeight - FOOTER_HEIGHT, innerY),
     width: browserWidth,
-    height: Math.min(FOOTER_HEIGHT, height),
+    height: Math.min(FOOTER_HEIGHT, innerHeight),
   });
 
   for (const tab of tabs) {
     if (tab.id === activeTabId) {
       tab.browserView.setBounds({
         x: browserX,
-        y: NAVBAR_HEIGHT,
+        y: innerY + NAVBAR_HEIGHT,
         width: browserWidth,
-        height: Math.max(height - NAVBAR_HEIGHT - FOOTER_HEIGHT, 0),
+        height: Math.max(innerHeight - NAVBAR_HEIGHT - FOOTER_HEIGHT, 0),
       });
     } else {
       tab.browserView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
