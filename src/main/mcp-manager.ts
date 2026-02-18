@@ -301,6 +301,7 @@ export interface McpRuntimeStatus {
 export class McpToolRouter {
   private readonly log: LogFn;
   private mappedBrowserToolExecutor: MappedBrowserToolExecutor | null = null;
+  private readonly mappedBrowserDepth = new Map<string, number>();
   private fsClient: McpStdioClient | null = null;
   private shellClient: McpStdioClient | null = null;
   private browserClient: McpStdioClient | null = null;
@@ -331,7 +332,12 @@ export class McpToolRouter {
   }
 
   async startFromEnv(): Promise<void> {
-    if (this.started) return;
+    if (this.started) {
+      if (!this.browserClient?.isReady()) {
+        await this.startBrowserClient();
+      }
+      return;
+    }
     this.started = true;
 
     const fsCommand = String(process.env.MCP_FILESYSTEM_SERVER_CMD ?? "").trim();
@@ -373,24 +379,40 @@ export class McpToolRouter {
       this.log("info", "Shell MCP disabled (set MCP_SHELL_SERVER_CMD to enable)");
     }
 
-    const browserCdpEndpoint = String(process.env.MCP_BROWSER_CDP_ENDPOINT ?? "http://127.0.0.1:9222").trim();
-    const browserCommand = `npx --package=@playwright/mcp playwright-mcp --cdp-endpoint ${browserCdpEndpoint}`;
-    this.browserClient = new McpStdioClient("browser", browserCommand, this.log);
-    try {
-      await this.browserClient.start(this.initTimeoutMs, this.toolsListTimeoutMs);
-      this.browserConfigured = true;
-    } catch (err) {
-      this.log(
-        "error",
-        `Failed to start browser MCP server: ${err instanceof Error ? err.message : String(err)}`
-      );
-      this.browserClient = null;
-    }
+    await this.startBrowserClient();
 
     this.refreshTimer = setInterval(() => {
       void this.refreshToolCatalogs();
     }, 60_000);
     this.refreshTimer.unref();
+  }
+
+  private async startBrowserClient(): Promise<void> {
+    this.browserConfigured = true;
+    const browserCdpEndpoint = String(process.env.MCP_BROWSER_CDP_ENDPOINT ?? "http://127.0.0.1:9222").trim();
+    const commands = [
+      `npx --yes @playwright/mcp --cdp-endpoint ${browserCdpEndpoint}`,
+      "npx --yes @playwright/mcp --headless",
+    ];
+    for (let i = 0; i < commands.length; i += 1) {
+      const command = commands[i];
+      const mode = i === 0 ? "cdp" : "headless-fallback";
+      const candidate = new McpStdioClient("browser", command, this.log);
+      try {
+        await candidate.start(this.initTimeoutMs, this.toolsListTimeoutMs);
+        this.browserClient = candidate;
+        if (i > 0) {
+          this.log("warn", `Browser MCP started in fallback mode (${mode})`);
+        }
+        return;
+      } catch (err) {
+        this.log(
+          "error",
+          `Failed to start browser MCP server (${mode}): ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+    this.browserClient = null;
   }
 
   async stop(): Promise<void> {
@@ -491,8 +513,16 @@ export class McpToolRouter {
     input: Record<string, unknown>
   ): Promise<StepResult> {
     if (this.mappedBrowserToolExecutor) {
-      const mapped = await this.mappedBrowserToolExecutor(toolName, input);
-      if (mapped) return mapped;
+      const depth = this.mappedBrowserDepth.get(toolName) ?? 0;
+      if (depth === 0) {
+        this.mappedBrowserDepth.set(toolName, 1);
+        try {
+          const mapped = await this.mappedBrowserToolExecutor(toolName, input);
+          if (mapped) return mapped;
+        } finally {
+          this.mappedBrowserDepth.delete(toolName);
+        }
+      }
     }
     if (this.isServerDegraded("browser")) {
       return { success: false, output: {}, error: "MCP browser server is temporarily degraded" };
