@@ -1012,7 +1012,7 @@ function registerCoreOperations(): void {
   operationRegistry.register<BrowserResearchInput, Record<string, unknown>>({
     id: "browser.research",
     description: "Run browser research as a deterministic operation",
-    execute: async (input, context) => {
+    execute: async (input, _context) => {
       const query = String(input.query ?? "").trim();
       if (!query) return err("validation_error", "query is required");
       const step: ExecutionStep = {
@@ -1095,6 +1095,14 @@ async function runOperationsSmoke(): Promise<{
 }> {
   const started = Date.now();
   const checks: Array<{ name: string; ok: boolean; durationMs: number; error?: string }> = [];
+  const waitForBrowserMcpReady = async (timeoutMs = 90_000): Promise<boolean> => {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeoutMs) {
+      if (mcpRouter.isBrowserReady()) return true;
+      await sleep(250);
+    }
+    return mcpRouter.isBrowserReady();
+  };
 
   const timed = async (
     name: string,
@@ -1128,6 +1136,14 @@ async function runOperationsSmoke(): Promise<{
       { actor: "system", source: "operations:smoke" }
     );
     if (result.status !== "ok") throw new Error(result.error?.message ?? "pipeline.run failed");
+  });
+
+  await timed("mcp.browser_ready", async () => {
+    await mcpRouter.startFromEnv();
+    const ready = await waitForBrowserMcpReady(90_000);
+    if (!ready) {
+      throw new Error("MCP browser server did not become ready within 90s");
+    }
   });
 
   await timed("browser.research", async () => {

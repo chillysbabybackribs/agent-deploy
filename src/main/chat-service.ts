@@ -610,7 +610,7 @@ export class ChatService {
   private activeConversationId: string | null = null;
   private abortController: AbortController | null = null;
   private browserFactory: BrowserContextFactory | null;
-  private readonly browserJobId: string;
+  private readonly _browserJobId: string;
   private policyStore: PolicyStore;
   private memoryGraph: MemoryGraph;
   private readonly scheduledJobs = new Map<string, ScheduledJob<ChannelTask>>();
@@ -648,7 +648,7 @@ export class ChatService {
       this.client = new Anthropic({ apiKey: config.apiKey });
     }
     this.browserFactory = options?.browserFactory ?? null;
-    this.browserJobId = options?.browserJobId ?? DEFAULT_BROWSER_JOB_ID;
+    this._browserJobId = options?.browserJobId ?? DEFAULT_BROWSER_JOB_ID;
     this.mcpRouter = options?.mcpRouter ?? null;
     this.debugLog = options?.debugLog;
     this.executeOperation = options?.executeOperation;
