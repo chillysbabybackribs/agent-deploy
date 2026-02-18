@@ -27,6 +27,15 @@ contextBridge.exposeInMainWorld("runtime", {
   chatGetUsage: () => ipcRenderer.invoke("chat:get-usage"),
   chatResetUsage: () => ipcRenderer.invoke("chat:reset-usage"),
   chatSend: (text: string) => ipcRenderer.invoke("chat:send", text),
+  onToolCall: (cb: (event: { toolName: string; args: Record<string, unknown> }) => void) => {
+    ipcRenderer.on("chat:tool-call", (_event, data) => cb(data));
+  },
+  onToolResult: (cb: (event: { toolName: string; result: string; isError: boolean }) => void) => {
+    ipcRenderer.on("chat:tool-result", (_event, data) => cb(data));
+  },
+  onThinking: (cb: (thinking: boolean) => void) => {
+    ipcRenderer.on("chat:thinking", (_event, thinking: boolean) => cb(thinking));
+  },
 
   onUrlChanged: (cb: (url: string) => void) => {
     ipcRenderer.on("url-changed", (_event, url: string) => cb(url));

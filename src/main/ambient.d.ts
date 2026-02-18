@@ -27,6 +27,9 @@ declare global {
       chatGetUsage: () => Promise<{ totals: { requests: number; inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number; totalTokens: number; costUsd: number } }>;
       chatResetUsage: () => Promise<{ ok: boolean; usage: { totals: { requests: number; inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number; totalTokens: number; costUsd: number } } }>;
       chatSend: (text: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+      onToolCall: (cb: (event: { toolName: string; args: Record<string, unknown> }) => void) => void;
+      onToolResult: (cb: (event: { toolName: string; result: string; isError: boolean }) => void) => void;
+      onThinking: (cb: (thinking: boolean) => void) => void;
       onUrlChanged: (cb: (url: string) => void) => void;
       onTitleChanged: (cb: (title: string) => void) => void;
       onTabsUpdated: (cb: (tabs: Array<{ id: string; title: string; url: string; active: boolean }>) => void) => void;
