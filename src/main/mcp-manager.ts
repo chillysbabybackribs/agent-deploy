@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import * as path from "node:path";
 import type { StepResult } from "./step-executor";
 
 type LogLevel = "info" | "warn" | "error";
@@ -390,13 +391,30 @@ export class McpToolRouter {
   private async startBrowserClient(): Promise<void> {
     this.browserConfigured = true;
     const browserCdpEndpoint = String(process.env.MCP_BROWSER_CDP_ENDPOINT ?? "http://127.0.0.1:9222").trim();
+    let localCliPath = "";
+    try {
+      const pkgPath = require.resolve("@playwright/mcp/package.json");
+      localCliPath = path.join(path.dirname(pkgPath), "cli.js");
+    } catch {
+      localCliPath = "";
+    }
+    const quotedLocalCli = localCliPath ? JSON.stringify(localCliPath) : "";
     const commands = [
+      ...(quotedLocalCli ? [`node ${quotedLocalCli} --cdp-endpoint ${browserCdpEndpoint}`] : []),
       `npx --yes @playwright/mcp --cdp-endpoint ${browserCdpEndpoint}`,
+      ...(quotedLocalCli ? [`node ${quotedLocalCli} --headless`] : []),
       "npx --yes @playwright/mcp --headless",
     ];
     for (let i = 0; i < commands.length; i += 1) {
       const command = commands[i];
-      const mode = i === 0 ? "cdp" : "headless-fallback";
+      const mode =
+        command.includes("--cdp-endpoint")
+          ? command.startsWith("node ")
+            ? "cdp-local"
+            : "cdp-npx"
+          : command.startsWith("node ")
+            ? "headless-local"
+            : "headless-npx";
       const candidate = new McpStdioClient("browser", command, this.log);
       try {
         await candidate.start(this.initTimeoutMs, this.toolsListTimeoutMs);

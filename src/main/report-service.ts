@@ -8,6 +8,7 @@ const execAsync = promisify(execCallback);
 
 const REPORT_CHAR_THRESHOLD = 2200;
 const REPORT_TOOLCALL_THRESHOLD = 6;
+const AUTO_ENTERPRISE_REPORTS_ENABLED = process.env.AUTO_ENTERPRISE_REPORTS === "1";
 const DEFAULT_REPORT_RETENTION_DAYS = 30;
 const DEFAULT_MAX_REPORT_BUNDLES = 120;
 const MAX_REPORT_RETENTION_DAYS = (() => {
@@ -128,6 +129,7 @@ export class ReportService {
   shouldCreateEnterpriseReport(input: ReportBuildInput): boolean {
     const explicitRequest = this.hasExplicitExportRequest(input.userText);
     if (explicitRequest) return true;
+    if (!AUTO_ENTERPRISE_REPORTS_ENABLED) return false;
     if (!this.isAutoReportIntent(input.intent)) return false;
     if ((input.orchestration.complexity ?? 0) >= 4) return true;
     if ((input.finalResponse?.length ?? 0) >= REPORT_CHAR_THRESHOLD) return true;
