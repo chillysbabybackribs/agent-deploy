@@ -1,0 +1,23 @@
+{
+  "name": "extractor-electron-chat-browser",
+  "version": "0.1.0",
+  "description": "Minimal 50/50 Electron app with Anthropic chat + browser",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.main.json && cp -r src/renderer dist/",
+    "dev": "npm run build && electron .",
+    "dev:no-sandbox": "npm run build && electron . --no-sandbox --disable-setuid-sandbox",
+    "dev:hot": "npm run build && DEV_RENDERER=1 electron . --no-sandbox --disable-setuid-sandbox",
+    "start": "electron .",
+    "start:no-sandbox": "electron . --no-sandbox --disable-setuid-sandbox",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.66.0",
+    "electron": "39.5.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.7.3"
+  }
+}
