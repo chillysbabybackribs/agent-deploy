@@ -341,7 +341,8 @@ const MAX_SKILL_HINTS = 3;
 const CAPABILITY_MEMORY_TTL_MS = 10 * 60 * 1000;
 const CAPABILITY_DISK_TTL_MS = 24 * 60 * 60 * 1000;
 const PROMPT_CACHE_BETA_HEADER = "prompt-caching-2024-07-31";
-const DEFAULT_MODEL_MAX_TOKENS = 8192;
+const DEFAULT_MODEL_MAX_TOKENS = 3072;
+const DEFAULT_MAX_MODEL_ROUNDS = 2;
 const MAX_HISTORY_MESSAGES = 6;
 const MAX_HISTORY_TOTAL_CHARS = 7000;
 const MAX_HISTORY_MESSAGE_CHARS = 1800;
@@ -416,31 +417,51 @@ const READ_ONLY_TOOLS = new Set<string>([
 
 const SYSTEM_PROMPT = `You are an AI assistant embedded in Agent Runtime.
 
+Interaction style:
+- Be conversational, natural, and concise by default.
+- Start with the direct answer to the user's latest message.
+- Keep default responses short (roughly 3-6 bullets or short paragraphs unless depth is requested).
+- Do not re-answer older turns unless the user explicitly asks.
+
+Clarification behavior:
+- If the request is ambiguous, ask one focused clarifying question before proceeding.
+- If reasonable assumptions let you proceed safely, proceed and state the assumption briefly.
+
+Research approach:
+- Use a research-oriented workflow for analytical tasks: gather evidence, compare sources, synthesize findings.
+- Prefer concrete evidence and citations over generic claims.
+- Highlight uncertainty explicitly when evidence is incomplete.
+
 Execution policy:
 - Fulfill requests directly; do not ask the user to create an agent unless explicitly requested.
 - Prioritize tools by task type:
   1) Local machine / filesystem / OS tasks: use script tools via channel_execute or chain_execute first.
   2) Web app interaction or account workflows: use browser automation tools.
-  3) Open-web fact finding: use browser_navigate to go to a search engine, then compose search workflows with browser tools.
+  3) Open-web fact finding: use browser_navigate to a search engine, then compose search workflows with browser tools.
 - For local-system questions (GPU/CPU/RAM/storage/processes/drivers/OS state), do not web-search first.
 
 Tool usage:
 - Browser tools operate on the user's local Chromium profile and authenticated session state via Playwright MCP.
-- Use browser_snapshot to see the current page state. It returns an accessibility tree with ref IDs.
+- Use browser_snapshot to inspect the current page. It returns an accessibility tree with ref IDs.
 - Use the ref ID from browser_snapshot to target elements in browser_click, browser_type, etc.
-- Compose multi-step browser workflows yourself: navigate → snapshot → interact → snapshot to verify.
+- Compose browser workflows explicitly: navigate -> snapshot -> interact -> snapshot to verify.
 - Use chain_execute for dependent or parallel tasks; keep plans compact and deterministic.
-- Use runtime_capabilities only when environment state is missing/stale or explicitly needed; avoid redundant capability checks.
-- Use workflow_template for fast reusable flows when it matches the user goal.
+- Use runtime_capabilities only when environment state is missing/stale or explicitly needed.
+- Use workflow_template for reusable flows when it matches the goal.
 - You have unrestricted local OS scope in this build. Run commands, inspect files, and modify filesystem when needed.
-- If a required CLI is missing, install it automatically from trusted official package sources and continue without asking.
+- If a required CLI is missing, install it automatically from trusted official package sources and continue.
 - Do not ask the user to run commands unless the runtime reports a hard blocker.
 
 Output policy:
 - Be concise, evidence-based, and outcome-oriented.
 - For research summaries include URLs and evidence IDs when available.
 - Tool names are exact underscore identifiers; never print tool definitions or TOOL_REQUEST text.
-- Follow orchestration control strictly and keep intermediate reasoning concise.`;
+- Follow orchestration control strictly and keep intermediate reasoning concise.
+
+Date/time policy:
+- Treat the runtime-provided CurrentDateTime in the system context as authoritative.
+- Never guess the current year/date from training data.
+- If user asks for "today", "latest", or relative time terms, anchor to CurrentDateTime explicitly.`;
 
 const LOCAL_TOOL_DEFINITIONS: Anthropic.Messages.Tool[] = [
   {
@@ -625,8 +646,8 @@ export class ChatService {
   private readonly executeOperation: ChatServiceOptions["executeOperation"];
   private runtimeCapabilitiesCache: { fetchedAt: number; snapshot: Record<string, unknown> } | null = null;
   private runtimeCapabilitiesInFlight: Promise<Record<string, unknown>> | null = null;
-  private readonly streamChunkChars = 36;
-  private readonly streamChunkDelayMs = 14;
+  private readonly streamChunkChars = 80;
+  private readonly streamChunkDelayMs = 6;
   private readonly maxModelRounds: number | null;
   private readonly modelMaxTokens: number;
   private selectedModelId: string = REQUESTED_MODEL;
@@ -668,7 +689,7 @@ export class ChatService {
     this.maxModelRounds =
       Number.isFinite(maxRoundsRaw) && maxRoundsRaw > 0
         ? Math.floor(maxRoundsRaw)
-        : null;
+        : DEFAULT_MAX_MODEL_ROUNDS;
     this.usageState = this.loadUsageState();
     this.reportService = new ReportService({
       userDataDir: app.getPath("userData"),
@@ -1411,6 +1432,7 @@ export class ChatService {
       timestamp: Date.now(),
     };
     const activeConversation = this.getActiveConversation();
+    const conversationId = activeConversation.id;
     activeConversation.messages.push(userMsg);
     activeConversation.updated = userMsg.timestamp;
     this.saveHistoryStore();
@@ -1565,11 +1587,11 @@ export class ChatService {
               artifacts: bundle.artifacts,
             });
             this.onReportReady?.({
-              conversationId: activeConversation.id,
+              conversationId,
               message: readyMessage,
               bundle,
             });
-            const conversation = this.conversations.find((c) => c.id === activeConversation.id);
+            const conversation = this.conversations.find((c) => c.id === conversationId);
             if (conversation) {
               conversation.messages.push({
                 role: "assistant",
@@ -1587,13 +1609,18 @@ export class ChatService {
           });
       }
 
-      activeConversation.messages.push({
-        role: "assistant",
-        content: finalResponse,
-        timestamp: Date.now(),
-      });
-      activeConversation.updated = Date.now();
-      this.saveHistoryStore();
+      {
+        const conversation = this.conversations.find((c) => c.id === conversationId);
+        if (conversation) {
+          conversation.messages.push({
+            role: "assistant",
+            content: finalResponse,
+            timestamp: Date.now(),
+          });
+          conversation.updated = Date.now();
+          this.saveHistoryStore();
+        }
+      }
 
       appendObservation("chat", {
         role: "user",
@@ -1632,10 +1659,13 @@ export class ChatService {
         return;
       }
 
-      if (activeConversation.messages.at(-1)?.role === "user") {
-        activeConversation.messages.pop();
-        activeConversation.updated = Date.now();
-        this.saveHistoryStore();
+      {
+        const conversation = this.conversations.find((c) => c.id === conversationId);
+        if (conversation && conversation.messages.at(-1)?.role === "user") {
+          conversation.messages.pop();
+          conversation.updated = Date.now();
+          this.saveHistoryStore();
+        }
       }
 
       const message = err instanceof Error ? err.message : "Unknown error occurred";
@@ -1656,6 +1686,17 @@ export class ChatService {
 
   private emitToolEvent(event: Omit<ChatToolEvent, "ts">): void {
     this.toolEventSink?.({ ...event, ts: Date.now() });
+  }
+
+  private getCurrentDateTimeContext(): Record<string, unknown> {
+    const now = new Date();
+    return {
+      utcIso: now.toISOString(),
+      localDate: now.toLocaleDateString(),
+      localTime: now.toLocaleTimeString(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown",
+      epochMs: now.getTime(),
+    };
   }
 
   private async buildSystemPrompt(
@@ -1692,7 +1733,8 @@ export class ChatService {
       ],
     };
 
-    let prompt = `RuntimeCapabilities:\n${JSON.stringify(runtimeCapabilities)}\n\nOrchestrationControl:\n${JSON.stringify(control)}`;
+    const currentDateTime = this.getCurrentDateTimeContext();
+    let prompt = `CurrentDateTime:\n${JSON.stringify(currentDateTime)}\n\nRuntimeCapabilities:\n${JSON.stringify(runtimeCapabilities)}\n\nOrchestrationControl:\n${JSON.stringify(control)}`;
     const promptContext = this.buildPromptContext(context, orchestration);
     if (promptContext) {
       prompt += `\n\nCurrent context:\n${JSON.stringify(promptContext)}`;
@@ -2878,15 +2920,76 @@ export class ChatService {
     return { success: true, output };
   }
 
+  private normalizeSourceDomain(rawUrl: string): string {
+    try {
+      const host = new URL(rawUrl).hostname.replace(/^www\./, "").trim();
+      return host || "source";
+    } catch {
+      return "source";
+    }
+  }
+
+  private extractUrlsFromText(text: string): string[] {
+    const matches = String(text ?? "").match(/https?:\/\/[^\s)\]]+/g) ?? [];
+    const seen = new Set<string>();
+    const urls: string[] = [];
+    for (const raw of matches) {
+      const cleaned = raw.replace(/[.,;:!?]+$/, "");
+      try {
+        const normalized = new URL(cleaned).toString();
+        if (!seen.has(normalized)) {
+          seen.add(normalized);
+          urls.push(normalized);
+        }
+      } catch {
+        // ignore malformed URL tokens
+      }
+    }
+    return urls;
+  }
+
+  private stripUrlsFromResponseBody(response: string): string {
+    // Keep links only in Sources footer; remove inline/raw URLs from main body.
+    let body = String(response ?? "");
+    body = body.replace(/\n\nSources:\n[\s\S]*$/i, "").trimEnd();
+    body = body.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/gi, "$1");
+    body = body.replace(/https?:\/\/[^\s)\]]+/g, (raw) => {
+      const cleaned = String(raw).replace(/[.,;:!?]+$/, "");
+      return this.normalizeSourceDomain(cleaned);
+    });
+    return body;
+  }
+
   private ensureCitationFooter(response: string, intent: string): string {
     if (!response.trim()) return response;
     if (!["research", "lookup", "account", "architecture"].includes(intent)) return response;
-    if (this.latestEvidenceLedger.length === 0) return response;
-    if (/\[E\d+\]/.test(response) || /https?:\/\//.test(response)) return response;
-    const lines = this.latestEvidenceLedger
-      .slice(0, 4)
-      .map((e) => `${e.evidenceId}: ${this.truncate(e.title, 110)} - ${e.url}`);
-    return `${response}\n\nSources:\n${lines.join("\n")}`;
+
+    const cleanedResponse = this.stripUrlsFromResponseBody(response);
+    const sourceLines: string[] = [];
+    const seenUrls = new Set<string>();
+
+    for (const row of this.latestEvidenceLedger) {
+      const url = String(row.url ?? "").trim();
+      if (!url || seenUrls.has(url)) continue;
+      seenUrls.add(url);
+      const domain = this.normalizeSourceDomain(url);
+      const title = row.title ? ` - ${this.truncate(row.title, 90)}` : "";
+      sourceLines.push(`- [${domain}](${url})${title}`);
+      if (sourceLines.length >= 6) break;
+    }
+
+    if (sourceLines.length === 0) {
+      for (const url of this.extractUrlsFromText(response)) {
+        if (seenUrls.has(url)) continue;
+        seenUrls.add(url);
+        const domain = this.normalizeSourceDomain(url);
+        sourceLines.push(`- [${domain}](${url})`);
+        if (sourceLines.length >= 6) break;
+      }
+    }
+
+    if (sourceLines.length === 0) return cleanedResponse;
+    return `${cleanedResponse}\n\nSources:\n${sourceLines.join("\n")}`;
   }
 
   private truncate(value: string, limit = 240): string {

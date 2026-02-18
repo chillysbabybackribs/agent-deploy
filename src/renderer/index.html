@@ -534,6 +534,16 @@
       word-break: break-all;
     }
 
+    .chat-msg.assistant a {
+      color: #5aa8ff;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .chat-msg.assistant a:hover {
+      color: #82beff;
+    }
+
     .chat-msg a.chat-file-link {
       text-decoration: underline;
       text-underline-offset: 2px;
@@ -1839,13 +1849,6 @@
       return new Date(Number(ts)).toLocaleString();
     }
 
-    function looksLikeAgentCreationPrompt(text) {
-      const t = text.toLowerCase();
-      if (/(create|build|make|set up|setup|configure).{0,30}agent/.test(t)) return true;
-      if (/run.+in the background/.test(t)) return true;
-      return false;
-    }
-
     function renderRunList(el, runs, actionsByStatus) {
       el.innerHTML = "";
       if (!runs.length) {
@@ -2227,22 +2230,6 @@
         appendChatMessage("user", text);
         appendChatMessage(command.ok ? "assistant" : "error", command.response || "Agent command failed.");
         refreshAgentsData().catch(() => {});
-        updateSendButton();
-        return;
-      }
-
-      if (looksLikeAgentCreationPrompt(text)) {
-        chatInput.value = "";
-        autoResizeTextarea();
-        appendChatMessage("user", text);
-        const res = await window.runtime.agentsCreateFromPrompt(text);
-        if (res?.ok) {
-          const agentName = res?.agent?.name ? ` (${res.agent.name})` : "";
-          appendChatMessage("assistant", `Created a background agent${agentName} and queued the first run. Open the Agents tab to monitor it.`);
-          refreshAgentsData().catch(() => {});
-        } else {
-          appendChatMessage("error", res?.error || "Could not create agent from this prompt.");
-        }
         updateSendButton();
         return;
       }
